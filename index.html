@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>Sabjiwala App</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+body { font-family: Arial; padding: 10px; }
+button, select, input { width: 100%; padding: 10px; margin: 5px 0; }
+.box { border: 1px solid #ccc; padding: 10px; margin-bottom: 10px; }
+table { border-collapse: collapse; width: 100%; }
+th, td { border: 1px solid #ccc; padding: 5px; text-align:center; }
+</style>
+</head>
+<body>
+
+<h2>Sabjiwala App</h2>
+
+<button onclick="showTab('sale')">Sale</button>
+<button onclick="showTab('stock')">Stock Management</button>
+
+<!-- ================= SALE TAB ================= -->
+<div id="saleTab" class="box">
+  <h3>1) Select Item</h3>
+  <select id="item"></select>
+  <input id="qty" placeholder="Enter kg">
+  <button onclick="addItem()">Add to Bill</button>
+
+  <h3>2) Bill Preview</h3>
+  <table id="billTable">
+    <thead>
+      <tr><th>Item</th><th>Qty (kg)</th><th>₹/kg</th><th>Amount</th><th>Action</th></tr>
+    </thead>
+    <tbody id="billBody"></tbody>
+  </table>
+
+  <p><b>Subtotal:</b> ₹<span id="subtotal">0</span></p>
+  <label>Discount (₹):</label>
+  <input id="discount" type="number" value="0" oninput="applyDiscount()">
+  <p><b>Discount Amount:</b> ₹<span id="discountAmt">0</span></p>
+  <h3>Final Total: ₹<span id="finalTotal">0</span></h3>
+
+  <input id="customer" placeholder="Customer name (Flat 101)">
+  <button onclick="saveOrder()">Save & Print Invoice</button>
+</div>
+
+<!-- ================= STOCK TAB ================= -->
+<div id="stockTab" class="box" style="display:none;">
+    <h3>Stock Management</h3>
+  
+    <table id="stockTable">
+      <thead>
+        <tr><th>Item</th><th>Price (₹)</th><th>Qty (kg)</th><th>Action</th></tr>
+      </thead>
+      <tbody id="stockBody"></tbody>
+    </table>
+  
+    <h4>Add New Item</h4>
+    <table>
+      <tr>
+        <td><input type="text" id="newItemName" placeholder="Item name"></td>
+        <td><input type="number" id="newItemPrice" placeholder="Price" style="width:70px"></td>
+        <td><input type="number" id="newItemQty" placeholder="Qty" style="width:70px"></td>
+        <td><button onclick="addNewStockItem()">Add</button></td>
+      </tr>
+    </table>
+  
+    <button onclick="loadStock()">Refresh Stock</button>
+  </div>
+
+<div id="loader" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.5); color:white; font-size:24px; text-align:center; padding-top:40vh; z-index:9999;">
+  ⏳ Please wait...
+</div>
+
+<script>
+const API = "https://script.google.com/macros/s/AKfycbx4_bsGwdSyzl19ey_-zhaksdutLS_1tFqTnnP7-95VdqE1VVxUl0-Gt0sX1N7fB9rjiA/exec";
+const SHOP_NAME = "Yogesh Sabji Bhandar";
+const SHOP_PHONE = "+91 9XXXXXXXXX";
+const UPI_ID = "rohit@upi";
+
+let cart = [];
+let stock = [];
+
+// ----- TAB SWITCH -----
+function showTab(tab){
+  document.getElementById("saleTab").style.display = tab === 'sale' ? 'block' : 'none';
+  document.getElementById("stockTab").style.display = tab === 'stock' ? 'block' : 'none';
+}
+
+// ----- LOAD STOCK FOR SALE DROPDOWN -----
+async function loadStock(){
+  try {
+    showLoader();
+    const res = await fetch(API, {
+      method: "POST",
+      body: JSON.stringify({action:"getStock"})
+    });
+    stock = await res.json();
+
+    const select = document.getElementById("item");
+    select.innerHTML = "";
+
+    for(let i=1;i<stock.length;i++){
+      const [item, price, qty] = stock[i];
+      const opt = document.createElement("option");
+      opt.value = JSON.stringify({item, price});
+      opt.text = `${item} - ₹${price}/kg`;
+      select.appendChild(opt);
+    }
+
+    renderStockTable(); // render editable stock table too
+  } catch(err){
+    alert("Failed to load stock: "+err);
+  } finally { hideLoader(); }
+}
+
+// ----- RENDER STOCK TABLE -----
+function renderStockTable(){
+  const tbody = document.getElementById("stockBody");
+  tbody.innerHTML = "";
+
+  for(let i=1;i<stock.length;i++){
+    const [item, price, qty] = stock[i];
+    const row = document.createElement("tr");
+    row.innerHTML = `
+      <td>${item}</td>
+      <td><input type="number" value="${price}" style="width:70px"></td>
+      <td><input type="number" value="${qty}" style="width:70px"></td>
+      <td><button onclick="updateStock('${item}', this)">Save</button></td>
+    `;
+    tbody.appendChild(row);
+  }
+}
+
+// ----- UPDATE STOCK -----
+async function updateStock(item, btn){
+  const tr = btn.parentElement.parentElement;
+  const price = Number(tr.children[1].querySelector("input").value);
+  const qty = Number(tr.children[2].querySelector("input").value);
+
+  try {
+    showLoader();
+    const res = await fetch(API,{
+      method:"POST",
+      body:JSON.stringify({action:"updateStock", item, price, qty})
+    });
+    const result = await res.json();
+    if(result.status==="success"){
+      alert("Stock updated!");
+      loadStock(); // reload dropdown and stock table
+    } else {
+      alert("Update failed: "+result.message);
+    }
+  } catch(err){
+    alert("Update failed: "+err);
+  } finally { hideLoader(); }
+}
+
+// ----- SALE CART LOGIC -----
+function addItem(){
+  const sel = document.getElementById("item");
+  const {item, price} = JSON.parse(sel.value);
+  const qty = Number(document.getElementById("qty").value);
+  if(qty<=0) return alert("Enter valid quantity");
+
+  const amount = qty*price;
+  cart.push({item, qty, price, amount});
+  renderBill();
+}
+
+function renderBill(){
+  let subtotal=0;
+  const tbody = document.getElementById("billBody");
+  tbody.innerHTML="";
+  cart.forEach((c,i)=>{
+    subtotal+=c.amount;
+    const row = document.createElement("tr");
+    row.innerHTML=`
+      <td>${c.item}</td>
+      <td><input type="number" value="${c.qty}" style="width:70px" onchange="updateQty(${i}, this.value)"></td>
+      <td>${c.price}</td>
+      <td id="amt_${i}">${c.amount}</td>
+      <td><button onclick="removeItem(${i})" style="background:#e74c3c;color:white">❌</button></td>
+    `;
+    tbody.appendChild(row);
+  });
+  document.getElementById("subtotal").innerText=subtotal;
+  applyDiscount();
+}
+
+function updateQty(i,val){
+  val = Number(val);
+  if(val<=0) cart.splice(i,1);
+  else{
+    cart[i].qty=val;
+    cart[i].amount=val*cart[i].price;
+  }
+  renderBill();
+}
+
+function removeItem(i){ cart.splice(i,1); renderBill(); }
+
+function applyDiscount(){
+  let subtotal=Number(document.getElementById("subtotal").innerText);
+  let disc=Number(document.getElementById("discount").value||0);
+  if(disc<0) disc=0;
+  if(disc>subtotal) disc=subtotal;
+  let final=subtotal-disc;
+  document.getElementById("discountAmt").innerText=disc.toFixed(2);
+  document.getElementById("finalTotal").innerText=final.toFixed(2);
+}
+
+// ----- SAVE ORDER -----
+async function saveOrder(){
+  const customer=document.getElementById("customer").value.trim();
+  if(!customer) return alert("Enter customer name");
+  if(!cart.length) return alert("Cart empty");
+
+  try {
+    showLoader();
+    const total=Number(document.getElementById("finalTotal").innerText);
+    const itemsStr=cart.map(c=>`${c.item} x ${c.qty} = ₹${c.price*c.qty}`).join(",");
+    const res=await fetch(API,{
+      method:"POST",
+      body:JSON.stringify({action:"saveOrder", customer, items:itemsStr, total, cart})
+    });
+    const result=await res.json();
+    if(result.status==="success"){
+      alert("Order saved!");
+      cart=[]; renderBill(); document.getElementById("customer").value="";
+    } else alert("Save failed: "+result.message);
+  } catch(err){ alert("Order failed: "+err); }
+  finally{ hideLoader(); }
+}
+
+async function addNewStockItem(){
+  const name = document.getElementById("newItemName").value.trim();
+  const price = Number(document.getElementById("newItemPrice").value);
+  const qty = Number(document.getElementById("newItemQty").value);
+
+  if(!name) return alert("Enter item name");
+  if(price<=0 || qty<0) return alert("Enter valid price and quantity");
+
+  try {
+    showLoader();
+    const res = await fetch(API, {
+      method:"POST",
+      body: JSON.stringify({action:"updateStock", item:name, price, qty})
+    });
+    const result = await res.json();
+    if(result.status==="success"){
+      alert("Item added successfully!");
+      document.getElementById("newItemName").value="";
+      document.getElementById("newItemPrice").value="";
+      document.getElementById("newItemQty").value="";
+      loadStock(); // reload stock table & sale dropdown
+    } else {
+      alert("Failed to add: "+result.message);
+    }
+  } catch(err){
+    alert("Failed to add item: "+err);
+  } finally { hideLoader(); }
+}
+
+
+// ----- LOADER -----
+function showLoader(){ document.getElementById("loader").style.display="block"; }
+function hideLoader(){ document.getElementById("loader").style.display="none"; }
+
+// ----- INIT -----
+loadStock();
+
+</script>
+</body>
+</html>
