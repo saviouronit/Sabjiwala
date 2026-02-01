@@ -20,28 +20,28 @@ th, td { border: 1px solid #ccc; padding: 5px; text-align:center; }
 
 <!-- ================= SALE TAB ================= -->
 <div id="saleTab" class="box">
-  <h3>1) Select Item</h3>
-  <select id="item"></select>
-  <input id="qty" placeholder="Enter kg">
-  <button onclick="addItem()">Add to Bill</button>
-
-  <h3>2) Bill Preview</h3>
+        <h3>1) Select Item</h3>
+        <select id="item"></select>
+        <input id="qty" placeholder="Enter kg">
+        <button onclick="addItem()">Add to Bill</button>
+        
+        <h3>2) Bill Preview</h3>
   <table id="billTable">
-    <thead>
+            <thead>
       <tr><th>Item</th><th>Qty (kg)</th><th>₹/kg</th><th>Amount</th><th>Action</th></tr>
-    </thead>
-    <tbody id="billBody"></tbody>
-  </table>
+            </thead>
+            <tbody id="billBody"></tbody>
+          </table>
+          
+          <p><b>Subtotal:</b> ₹<span id="subtotal">0</span></p>
+          <label>Discount (₹):</label>
+          <input id="discount" type="number" value="0" oninput="applyDiscount()">
+          <p><b>Discount Amount:</b> ₹<span id="discountAmt">0</span></p>
+          <h3>Final Total: ₹<span id="finalTotal">0</span></h3>
 
-  <p><b>Subtotal:</b> ₹<span id="subtotal">0</span></p>
-  <label>Discount (₹):</label>
-  <input id="discount" type="number" value="0" oninput="applyDiscount()">
-  <p><b>Discount Amount:</b> ₹<span id="discountAmt">0</span></p>
-  <h3>Final Total: ₹<span id="finalTotal">0</span></h3>
-
-  <input id="customer" placeholder="Customer name (Flat 101)">
-  <button onclick="saveOrder()">Save & Print Invoice</button>
-</div>
+        <input id="customer" placeholder="Customer name">
+        <button onclick="saveOrder()">Save & Print Invoice</button>
+        </div>
 
 <!-- ================= STOCK TAB ================= -->
 <div id="stockTab" class="box" style="display:none;">
@@ -65,7 +65,7 @@ th, td { border: 1px solid #ccc; padding: 5px; text-align:center; }
     </table>
   
     <button onclick="loadStock()">Refresh Stock</button>
-  </div>
+</div>
 
 <div id="loader" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.5); color:white; font-size:24px; text-align:center; padding-top:40vh; z-index:9999;">
   ⏳ Please wait...
@@ -226,6 +226,7 @@ async function saveOrder(){
     const result=await res.json();
     if(result.status==="success"){
       alert("Order saved!");
+      printInvoice(customer, itemsStr, total);
       cart=[]; renderBill(); document.getElementById("customer").value="";
     } else alert("Save failed: "+result.message);
   } catch(err){ alert("Order failed: "+err); }
@@ -256,13 +257,98 @@ async function addNewStockItem(){
     } else {
       alert("Failed to add: "+result.message);
     }
-  } catch(err){
+} catch(err){
     alert("Failed to add item: "+err);
   } finally { hideLoader(); }
 }
 
 
-// ----- LOADER -----
+
+
+function printInvoice(customer, items, total){
+  const subtotal = Number(document.getElementById("subtotal").innerText);
+  const flatDisc = Number(document.getElementById("discountAmt").innerText);
+  const finalTotal = Number(document.getElementById("finalTotal").innerText);
+
+  const upiLink = `upi://pay?pa=${UPI_ID}&pn=${encodeURIComponent(SHOP_NAME)}&am=${finalTotal}`;
+  const qrUrl =
+    "https://api.qrserver.com/v1/create-qr-code/?size=150x150&data="
+    + encodeURIComponent(upiLink);
+
+  const win = window.open("", "_blank");
+
+  win.document.write(`
+  <html>
+  <head>
+    <title>${SHOP_NAME} Invoice</title>
+    <style>
+      body { font-family: Arial; padding: 20px; }
+      .line { border-top: 1px dashed #000; margin: 10px 0; }
+      .center { text-align:center; }
+      .row { display:flex; justify-content:space-between; }
+      .qr { text-align:right; }
+    </style>
+  </head>
+  <body>
+
+  <div class="center">
+    <h2>${SHOP_NAME}</h2>
+    <p>📞 ${SHOP_PHONE}</p>
+  </div>
+
+  <div class="line"></div>
+
+  <p><b>Customer:</b> ${customer}</p>
+
+  <div class="line"></div>
+
+  <pre>${items.replace(/,/g, "\n")}</pre>
+
+  <div class="line"></div>
+
+  <p><b>Subtotal:</b> ₹${subtotal.toFixed(2)}</p>
+  <p><b>Flat Discount:</b> ₹${flatDisc.toFixed(2)}</p>
+
+  <div class="line"></div>
+
+  <div class="row">
+    <div>
+      <h3>Final Payable: ₹${finalTotal.toFixed(2)}</h3>
+      <p><b>Date:</b> ${new Date().toLocaleDateString()}</p>
+    </div>
+
+    <div class="qr">
+      <p><b>Pay via UPI</b></p>
+      <img id="qrImg" src="${qrUrl}" width="150" height="150"/>
+    </div>
+  </div>
+
+  <div class="center">
+    <button onclick="window.print()">Print Invoice</button>
+  </div>
+
+  </body>
+  </html>
+  `);
+
+  win.document.close();
+
+  win.onload = function () {
+  const qrImg = win.document.getElementById("qrImg");
+
+  qrImg.onload = function () {
+    setTimeout(() => {
+      win.print();
+    }, 500);
+  };
+
+  // Fallback: if QR already loaded
+  if (qrImg.complete) {
+    setTimeout(() => win.print(), 500);
+  }
+};
+
+}
 function showLoader(){ document.getElementById("loader").style.display="block"; }
 function hideLoader(){ document.getElementById("loader").style.display="none"; }
 
