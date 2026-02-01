@@ -270,7 +270,9 @@ function printInvoice(customer, items, total){
   const flatDisc = Number(document.getElementById("discountAmt").innerText);
   const finalTotal = Number(document.getElementById("finalTotal").innerText);
 
-  const upiLink = `upi://pay?pa=${UPI_ID}&pn=${encodeURIComponent(SHOP_NAME)}&am=${finalTotal}`;
+  const upiLink =
+    `upi://pay?pa=${UPI_ID}&pn=${encodeURIComponent(SHOP_NAME)}&am=${finalTotal}`;
+
   const qrUrl =
     "https://api.qrserver.com/v1/create-qr-code/?size=150x150&data="
     + encodeURIComponent(upiLink);
@@ -319,7 +321,10 @@ function printInvoice(customer, items, total){
 
     <div class="qr">
       <p><b>Pay via UPI</b></p>
-      <img id="qrImg" src="${qrUrl}" width="150" height="150"/>
+      <img id="qrImg"
+           src="${qrUrl}"
+           width="150"
+           height="150"/>
     </div>
   </div>
 
@@ -331,24 +336,29 @@ function printInvoice(customer, items, total){
   </html>
   `);
 
-  win.document.close();
-
+  // 👉 IMPORTANT FIX: attach onload FIRST
   win.onload = function () {
-  const qrImg = win.document.getElementById("qrImg");
+    const qrImg = win.document.getElementById("qrImg");
 
-  qrImg.onload = function () {
-    setTimeout(() => {
-      win.print();
-    }, 500);
+    if (!qrImg) {
+      setTimeout(() => win.print(), 800);
+      return;
+    }
+
+    qrImg.onload = function () {
+      setTimeout(() => win.print(), 500);
+    };
+
+    // If image already loaded
+    if (qrImg.complete) {
+      setTimeout(() => win.print(), 500);
+    }
+
+    // Close document ONLY at the very end
+    win.document.close();
   };
-
-  // Fallback: if QR already loaded
-  if (qrImg.complete) {
-    setTimeout(() => win.print(), 500);
-  }
-};
-
 }
+
 function showLoader(){ document.getElementById("loader").style.display="block"; }
 function hideLoader(){ document.getElementById("loader").style.display="none"; }
 
